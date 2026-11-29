@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-size: 16px;
+    scroll-behavior: smooth;
+  }
+  *:focus-visible {
+    outline: 2px solid #0d9488;
+    outline-offset: 2px;
+  }
+}
+
+.region-hotspot {
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+.region-hotspot:hover,
+.region-hotspot:focus-visible {
+  filter: brightness(1.08) drop-shadow(0 0 6px rgba(20, 184, 166, 0.55));
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

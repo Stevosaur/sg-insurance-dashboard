@@ -1,0 +1,8 @@
+# Normalise line endings: store text as LF in the repo, check out native on Windows
+* text=auto eol=lf
+
+# Binary files
+*.png binary
+*.jpg binary
+*.pdf binary
+*.ico binary

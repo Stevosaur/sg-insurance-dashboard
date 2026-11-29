@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Singapore Insurance Protection Analyser — Independent Citizen &amp; PR Dashboard (2026)</title>
+  <meta name="description" content="Independent Singapore insurance coverage analyser comparing MediShield Life, Integrated Shield Plans, post-1 Apr 2026 riders, CareShield Life, Term, CI, Disability Income, and MOH claims waterfalls for Citizens and PRs." />
+  <link rel="canonical" href="https://sg-insurance-dashboard.vercel.app/" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://sg-insurance-dashboard.vercel.app/" />
+  <meta property="og:title" content="Singapore Insurance Protection Analyser (2026)" />
+  <meta property="og:description" content="Compare Singapore Integrated Shield Plans, post-1 Apr 2026 riders, MediShield Life subsidies &amp; pro-ration, CareShield Life, CI, Term, and MOH 5-tier claims waterfalls." />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Singapore Insurance Protection Analyser (2026)" />
+  <meta name="twitter:description" content="Independent Singapore insurance analyser with official June 2026 MOH IP schedules, post-1 Apr 2026 rider rules, and interactive coverage gap checks." />
+  <script>
+    // Prevent light-mode flash before React mounts (E5)
+    (function () {
+      try {
+        var saved = localStorage.getItem('sg-ins-theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (saved === 'dark' || (!saved && prefersDark)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen antialiased">
+  <div id="root"></div>
+  <script type="module" src="/src/main.jsx"></script>
+</body>
+</html>
