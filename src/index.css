@@ -21,6 +21,14 @@
 .region-hotspot:focus-visible {
   filter: brightness(1.08) drop-shadow(0 0 6px rgba(20, 184, 166, 0.55));
 }
+/* CSS outlines are not painted on SVG <g>; give keyboard users a visible stroke ring instead. */
+.region-hotspot:focus-visible {
+  outline: none;
+}
+.region-hotspot:focus-visible > :not(text) {
+  stroke: #0d9488;
+  stroke-width: 4px;
+}
 
 @media print {
   .no-print {

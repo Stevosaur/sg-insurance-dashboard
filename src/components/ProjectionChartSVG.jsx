@@ -5,7 +5,8 @@ import { fmtSGD } from '../lib/calculations.js';
  * Compute "nice" human-friendly rounded y-axis steps (E1): e.g. S$1k, S$2k, S$5k, S$10k, S$20k, S$50k.
  */
 function getNiceAxisMaxAndTicks(rawMax, tickCount = 5) {
-  const safeMax = Math.max(1000, rawMax);
+  // Guard against Infinity/NaN from extreme inflation inputs, which would otherwise loop forever below.
+  const safeMax = Number.isFinite(rawMax) ? Math.max(1000, rawMax) : 1000;
   const roughStep = safeMax / tickCount;
   const pow10 = Math.pow(10, Math.floor(Math.log10(roughStep)));
   const norm = roughStep / pow10;
@@ -17,7 +18,7 @@ function getNiceAxisMaxAndTicks(rawMax, tickCount = 5) {
   const step = niceMult * pow10;
   const axisMax = Math.ceil(safeMax / step) * step;
   const ticks = [];
-  for (let v = 0; v <= axisMax; v += step) {
+  for (let v = 0; v <= axisMax && ticks.length <= tickCount * 3; v += step) {
     ticks.push(v);
   }
   return { axisMax, ticks };
@@ -39,7 +40,7 @@ export default function ProjectionChartSVG({ seriesList, startAnb, endAge, metri
     return yr.annualTotal;
   };
 
-  const allVals = seriesList.flatMap((s) => s.lifetime.years.map(getVal));
+  const allVals = seriesList.flatMap((s) => s.lifetime.years.map(getVal)).filter(Number.isFinite);
   const rawMax = Math.max(1000, ...allVals);
   const { axisMax, ticks } = getNiceAxisMaxAndTicks(rawMax, 5);
 

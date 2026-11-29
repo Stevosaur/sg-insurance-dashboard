@@ -4,13 +4,10 @@ import ProjectionChartSVG from './components/ProjectionChartSVG.jsx';
 import DraftNumberInput from './components/DraftNumberInput.jsx';
 import { validateDashboardData, sanitizeUrl } from './lib/validation.js';
 import {
-  BENCHMARK_MET,
   fmtSGD,
   fmtMultiple,
   getPCHI,
   getAWL,
-  getMSHLPremium,
-  getMSHLSubsidyRate,
   getB2CSubsidyRate,
   getDPSSchedule,
   getCareShieldStopAge,
@@ -136,14 +133,22 @@ export default function App() {
   const [btirReturn, setBtirReturn] = useState(6);
 
   const tabRefs = useRef([]);
+  const jsonModalRef = useRef(null);
+  const jsonModalReturnFocusRef = useRef(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   // Fetch & Zod-validate /data.json at startup (F2, B16)
   useEffect(() => {
     let active = true;
+    setLoadError('');
     fetch('/data.json', { cache: 'no-cache' })
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status} loading /data.json`);
-        return res.json();
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`The server returned HTTP ${res.status} for /data.json.`);
+        try {
+          return await res.json();
+        } catch {
+          throw new Error('The dataset file /data.json is not valid JSON (the deployment may be serving an HTML page instead).');
+        }
       })
       .then((raw) => {
         if (!active) return;
@@ -157,18 +162,53 @@ export default function App() {
         setSimScenario({ ...checked.data.scenarios[0] });
       })
       .catch((err) => {
-        if (active) setLoadError(err?.message || 'Failed to load data.json');
+        if (!active) return;
+        console.error('Failed to load /data.json', err);
+        setLoadError(err?.message || 'Failed to load /data.json.');
       });
     return () => { active = false; };
-  }, []);
+  }, [loadAttempt]);
 
-  // Sync dark mode class & localStorage (E5)
+  // Sync dark mode class (E5). localStorage is only written on an explicit toggle so that
+  // first-time visitors keep following their OS colour-scheme preference.
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
-    try {
-      localStorage.setItem('sg-ins-theme', darkMode ? 'dark' : 'light');
-    } catch {}
   }, [darkMode]);
+
+  const toggleDarkMode = () => {
+    const next = !darkMode;
+    setDarkMode(next);
+    try {
+      localStorage.setItem('sg-ins-theme', next ? 'dark' : 'light');
+    } catch {
+      // Storage blocked (private mode) — theme still applies for this session.
+    }
+  };
+
+  // JSON editor dialog: move focus in, close on Escape, restore focus on close (a11y).
+  useEffect(() => {
+    if (!showJsonModal) return undefined;
+    jsonModalReturnFocusRef.current = document.activeElement;
+    jsonModalRef.current?.querySelector('textarea')?.focus();
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowJsonModal(false);
+      } else if (e.key === 'Tab' && jsonModalRef.current) {
+        const focusables = jsonModalRef.current.querySelectorAll('button:not([disabled]), textarea:not([disabled]), a[href], input:not([disabled]), select:not([disabled])');
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      jsonModalReturnFocusRef.current?.focus?.();
+    };
+  }, [showJsonModal]);
 
   const rules = data?.singaporeRules;
   const planById = useMemo(
@@ -204,7 +244,7 @@ export default function App() {
   }, [selectedPlans, portfolio, profile, rules, planById, data]);
 
   const matrixPlans = useMemo(() => {
-    if (!data || !profile || !rules) return [];
+    if (!data || !profile || !rules || activeTab !== 'matrix') return [];
     const q = matrixSearch.trim().toLowerCase();
     let list = data.plans.map((p) => ({
       ...p,
@@ -233,18 +273,22 @@ export default function App() {
       return a.category.localeCompare(b.category) || a.planName.localeCompare(b.planName);
     });
     return list;
-  }, [data, anb, profile, rules, matrixSearch, matrixCat, matrixInsurer, matrixDataFilter, matrixSort]);
+  }, [data, anb, profile, rules, matrixSearch, matrixCat, matrixInsurer, matrixDataFilter, matrixSort, activeTab]);
 
   const rankedPlans = useMemo(() => {
-    if (!data || !profile || !rules) return [];
+    if (!data || !profile || !rules || activeTab !== 'ranking') return [];
     return computeRankedPlans(data.plans, data.insurers, rankCategory, weights, anb, profile, rules);
-  }, [data, rankCategory, weights, anb, profile, rules]);
+  }, [data, rankCategory, weights, anb, profile, rules, activeTab]);
 
   // Tab 4 Exact Year-by-Year Lifetime Projections (B4, D4, D5, E1)
+  // Single effective horizon shared by the series, chart axis and every label, so an older
+  // profile (e.g. ANB 76 with "Age 70" selected) never draws outside the plot.
+  const projStartAnb = Math.max(18, anb);
+  const projEnd = Math.max(projStartAnb + 5, projEndAge);
   const projectionSeries = useMemo(() => {
-    if (!data || !profile || !rules) return [];
-    const startAnb = Math.max(18, anb);
-    const endAge = Math.max(startAnb + 5, projEndAge);
+    if (!data || !profile || !rules || activeTab !== 'projections') return [];
+    const startAnb = projStartAnb;
+    const endAge = projEnd;
     const userIpIds = profile.hasMediShieldLife ? ['mshl_base'] : [];
     if (portfolio.ip && portfolio.ip !== 'none' && portfolio.ip !== 'mshl_base') userIpIds.push(portfolio.ip);
     if (portfolio.rider && portfolio.rider !== 'none') userIpIds.push(portfolio.rider);
@@ -291,7 +335,7 @@ export default function App() {
         lifetime: computeYearByYearLifetime(['mshl_base'], planById, startAnb, endAge, profile, rules, projInflation)
       }
     ];
-  }, [data, portfolio, planById, profile, rules, anb, projEndAge, projInflation]);
+  }, [data, portfolio, planById, profile, rules, projStartAnb, projEnd, projInflation, activeTab]);
 
   const simulationResults = useMemo(() => {
     if (!simScenario || !profile || !rules || !evalResult) return [];
@@ -365,6 +409,10 @@ export default function App() {
         return;
       }
       setData(checked.data);
+      const nextIds = new Set(checked.data.plans.map((pl) => pl.id));
+      setPortfolio((prev) => Object.fromEntries(
+        Object.entries(prev).map(([slot, id]) => [slot, id === 'none' || nextIds.has(id) ? id : 'none'])
+      ));
       // B14: Re-sync active scenario with edited JSON if matching ID exists
       const updatedScen = checked.data.scenarios.find((sc) => sc.id === simScenario?.id) || checked.data.scenarios[0];
       setSimScenario({ ...updatedScen });
@@ -404,6 +452,14 @@ export default function App() {
         <div className="max-w-lg w-full p-6 rounded-2xl bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 space-y-3">
           <h1 className="text-lg font-bold text-rose-700 dark:text-rose-400">Unable to Load Insurance Dataset</h1>
           <p className="text-sm text-slate-600 dark:text-slate-300">{loadError}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">This usually means the published dataset (/data.json) is missing or malformed, or your connection dropped.</p>
+          <button
+            type="button"
+            onClick={() => setLoadAttempt((n) => n + 1)}
+            className="px-4 py-1.5 text-sm font-semibold rounded-lg bg-teal-600 hover:bg-teal-700 text-white"
+          >
+            Retry
+          </button>
         </div>
       </div>
     );
@@ -478,7 +534,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setDarkMode((d) => !d)}
+              onClick={toggleDarkMode}
               aria-label={darkMode ? 'Switch to light colour theme' : 'Switch to dark colour theme'}
               className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
             >
@@ -544,7 +600,6 @@ export default function App() {
                   value={profile.annualIncome}
                   min={0}
                   max={2000000}
-                  step={3000}
                   onCommit={(v) => setProfile((prev) => ({
                     ...prev,
                     annualIncome: v,
@@ -561,7 +616,6 @@ export default function App() {
                   value={profile.monthlyBudget}
                   min={0}
                   max={50000}
-                  step={50}
                   onCommit={(v) => setProfile({ ...profile, monthlyBudget: v })}
                   className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-semibold tabular-nums"
                 />
@@ -602,7 +656,6 @@ export default function App() {
                   value={profile.mediSaveBalance}
                   min={0}
                   max={200000}
-                  step={5000}
                   onCommit={(v) => setProfile({ ...profile, mediSaveBalance: v })}
                   className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-semibold tabular-nums"
                 />
@@ -618,7 +671,6 @@ export default function App() {
                   value={profile.householdIncome}
                   min={0}
                   max={5000000}
-                  step={6000}
                   onCommit={(v) => setProfile({ ...profile, householdIncome: v })}
                   className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-semibold tabular-nums"
                 />
@@ -743,7 +795,6 @@ export default function App() {
                     value={profile.hpsLoanShare}
                     min={50000}
                     max={1500000}
-                    step={25000}
                     onCommit={(v) => setProfile({ ...profile, hpsLoanShare: v })}
                     className="w-24 px-2 py-1 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-800 font-bold tabular-nums"
                   />
@@ -778,7 +829,6 @@ export default function App() {
                     value={profile.employerHospLimit}
                     min={5000}
                     max={500000}
-                    step={5000}
                     onCommit={(v) => setProfile({ ...profile, employerHospLimit: v })}
                     className="w-24 px-2 py-1 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-800 font-bold tabular-nums"
                   />
@@ -958,7 +1008,7 @@ export default function App() {
                     MOH IP Rider Reform (Announced 26 Nov 2025 · Eff. 1 Apr 2026)
                   </div>
                   <p className="text-slate-700 dark:text-slate-300">
-                    New riders cannot cover minimum IP deductibles (S$3,500 Private/A; S$2,500 B1; S$2,000 B2/Non-Sub Day Surg; S$1,500 C/Sub Day Surg) and carry a ≥S$6,000 panel co-pay cap; premiums average <strong>~35%–40% lower (MOH)</strong>. Legacy riders bought <strong>before 27 Nov 2025</strong> continue at insurer discretion; those bought <strong>27 Nov 2025–31 Mar 2026</strong> must move to compliant riders by first renewal after <strong>1 Apr 2028</strong>.
+                    New riders cannot cover minimum IP deductibles (S$3,500 Private/A; S$2,500 B1; S$2,000 B2/Non-Sub Day Surg; S$1,500 C/Sub Day Surg) and carry a ≥S$6,000 panel co-pay cap; premiums are <strong>about 30% lower than existing maximum-coverage riders (MOH)</strong>. Legacy riders bought <strong>before 27 Nov 2025</strong> continue at insurer discretion; those bought <strong>27 Nov 2025–31 Mar 2026</strong> must move to compliant riders by first renewal after <strong>1 Apr 2028</strong>.
                   </p>
                 </div>
                 <div>
@@ -1006,14 +1056,16 @@ export default function App() {
                         key={r.id}
                         type="button"
                         onClick={() => setSelectedRegionId(r.id)}
+                        aria-pressed={active}
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
                           active
                             ? 'bg-slate-900 text-white border-slate-900 dark:bg-teal-600 dark:border-teal-500'
                             : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                         }`}
                       >
-                        <span className={`w-2 h-2 rounded-full ${dot}`}></span>
+                        <span className={`w-2 h-2 rounded-full ${dot}`} aria-hidden="true"></span>
                         {r.shortLabel}
+                        <span className="sr-only">: {st === 'covered' ? 'covered' : st === 'partial' ? 'partial cover or shortfall' : 'gap'}</span>
                       </button>
                     );
                   })}
@@ -1356,7 +1408,15 @@ export default function App() {
                           className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40"
                         >
                           <td className="py-3 pr-3">
-                            <div className="font-bold text-slate-900 dark:text-white">{p.planName}</div>
+                            <button
+                              type="button"
+                              aria-expanded={expanded}
+                              aria-controls={`plan-detail-${p.id}`}
+                              onClick={(e) => { e.stopPropagation(); setExpandedPlanId(expanded ? null : p.id); }}
+                              className="font-bold text-left text-slate-900 dark:text-white hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600 rounded"
+                            >
+                              <span aria-hidden="true">{expanded ? '▾ ' : '▸ '}</span>{p.planName}
+                            </button>
                             <div className="text-slate-600 dark:text-slate-400">
                               {p.insurerObj.name} · {p.insurerObj.rating}
                               {p.insurerObj.cbp && <Badge tone="amber" className="ml-1.5">CBP</Badge>}
@@ -1392,14 +1452,14 @@ export default function App() {
                           </td>
                         </tr>
                         {expanded && (
-                          <tr className="bg-slate-50/90 dark:bg-slate-800/40">
+                          <tr id={`plan-detail-${p.id}`} className="bg-slate-50/90 dark:bg-slate-800/40">
                             <td colSpan={7} className="p-4">
                               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs leading-relaxed">
                                 <div className="space-y-1.5">
                                   <div><strong>CDL / Non-CDL:</strong> {p.cdlMultiple || 'N/A'} {p.nonCdlCover ? `· Non-CDL: ${p.nonCdlCover}` : ''}</div>
-                                  <div><strong>Waiting Period:</strong> {p.waitingPeriod}</div>
-                                  <div><strong>Key Exclusions:</strong> {p.keyExclusions}</div>
-                                  <div><strong>Panel &amp; Pre-Auth:</strong> {p.panelAndPreAuth}</div>
+                                  {p.waitingPeriod && <div><strong>Waiting Period:</strong> {p.waitingPeriod}</div>}
+                                  {p.keyExclusions && <div><strong>Key Exclusions:</strong> {p.keyExclusions}</div>}
+                                  {p.panelAndPreAuth && <div><strong>Panel &amp; Pre-Auth:</strong> {p.panelAndPreAuth}</div>}
                                   {p.ncdNote && <div className="text-amber-900 dark:text-amber-200"><strong>CBP / NCD Note:</strong> {p.ncdNote}</div>}
                                   {p.estimateRange && <div className="text-amber-800 dark:text-amber-300"><strong>Pricing Note:</strong> {p.estimateRange}</div>}
                                 </div>
@@ -1419,9 +1479,9 @@ export default function App() {
                                   </div>
                                   <div>
                                     <SafeLink href={p.sourceUrl} className="text-teal-700 dark:text-teal-300 hover:underline font-semibold">
-                                      Source: {p.sourceName || p.sourceUrl} ↗
+                                      Source: {p.sourceName || p.sourceUrl || 'not recorded'}{sanitizeUrl(p.sourceUrl) ? ' ↗' : ''}
                                     </SafeLink>
-                                    <span className="text-slate-500 ml-2">(as of {p.asOf})</span>
+                                    {p.asOf && <span className="text-slate-500 ml-2">(as of {p.asOf})</span>}
                                   </div>
                                 </div>
                               </div>
@@ -1525,6 +1585,7 @@ export default function App() {
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-sm font-bold text-slate-900 dark:text-white">{p.planName}</h3>
                           <DataTag quality={p.calc.quality} />
+                          {p.unavailableAtAge && <Badge tone="rose">Not offered at ANB {anb}</Badge>}
                           {p.insurerObj.cbp && <Badge tone="amber">CBP</Badge>}
                         </div>
                         <div className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
@@ -1545,7 +1606,7 @@ export default function App() {
                     <strong>Why #{idx + 1}: </strong>{p.rankingReason}
                     {p.ncdNote ? ` · ${p.ncdNote}` : ''}
                   </p>
-                  <div className="mt-3 grid grid-cols-5 gap-2 text-xs">
+                  <div className="mt-3 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
                     {[
                       { k: 'price', l: 'Price (Live)' },
                       { k: 'breadth', l: 'Breadth' },
@@ -1575,14 +1636,14 @@ export default function App() {
             =================================================================== */}
         {activeTab === 'projections' && (() => {
           const userLife = projectionSeries[0]?.lifetime;
-          const milestoneAges = [anb, 40, 50, 60, 70, 80, 85, 90, 95, 99].filter((a, i, arr) => a >= anb && a <= projEndAge && arr.indexOf(a) === i);
+          const milestoneAges = [projStartAnb, 40, 50, 60, 70, 80, 85, 90, 95, 99, projEnd].filter((a, i, arr) => a >= projStartAnb && a <= projEnd && arr.indexOf(a) === i).sort((a, b) => a - b);
           return (
             <div role="tabpanel" id="panel-projections" aria-labelledby="tab-projections" className="space-y-5">
               <section className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                      Year-by-Year Lifetime Hospitalisation Premiums (ANB {anb} → {projEndAge})
+                      Year-by-Year Lifetime Hospitalisation Premiums (ANB {anb} → {projEnd})
                     </h2>
                     <p className="text-xs text-slate-600 dark:text-slate-400">
                       Sums every individual policy year with linear interpolation between official age-band anchors, AWL step markers at 41 &amp; 71, and optional medical inflation.
@@ -1593,7 +1654,7 @@ export default function App() {
                       {[
                         { id: 'annual', label: 'Annual Total' },
                         { id: 'cash', label: 'Annual Cash' },
-                        { id: 'cumulative', label: `Cumulative (${anb}–${projEndAge})` }
+                        { id: 'cumulative', label: `Cumulative (${anb}–${projEnd})` }
                       ].map((m) => (
                         <button
                           key={m.id}
@@ -1619,8 +1680,11 @@ export default function App() {
                         key={h}
                         type="button"
                         onClick={() => setProjEndAge(h)}
-                        className={`px-2.5 py-1 rounded-lg font-semibold border transition ${
-                          projEndAge === h
+                        disabled={h < projStartAnb + 5}
+                        aria-pressed={projEnd === h}
+                        title={h < projStartAnb + 5 ? `Horizon must be at least 5 years past ANB ${projStartAnb}` : undefined}
+                        className={`px-2.5 py-1 rounded-lg font-semibold border transition disabled:opacity-40 disabled:cursor-not-allowed ${
+                          projEnd === h
                             ? 'bg-slate-900 text-white border-slate-900 dark:bg-teal-600 dark:border-teal-500'
                             : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
                         }`}
@@ -1648,8 +1712,8 @@ export default function App() {
 
                 <ProjectionChartSVG
                   seriesList={projectionSeries}
-                  startAnb={anb}
-                  endAge={projEndAge}
+                  startAnb={projStartAnb}
+                  endAge={projEnd}
                   metric={projMetric}
                   darkMode={darkMode}
                 />
@@ -1668,11 +1732,11 @@ export default function App() {
                       <p className="mt-0.5">
                         {userLife.mediSaveDepletionAge
                           ? `Warning: Your MediSave balance is projected to deplete at ANB ${userLife.mediSaveDepletionAge} under current assumptions (${projInflation}% inflation). Consider topping up MediSave or stepping down your IP tier after age 70.`
-                          : `Sustainable through ANB ${projEndAge}! Cumulative MediSave deducted: ${fmtSGD(userLife.totalMediSave)} (est. ending balance ${fmtSGD(userLife.endingMediSaveBalance)}).`}
+                          : `Sustainable through ANB ${projEnd}! Cumulative MediSave deducted: ${fmtSGD(userLife.totalMediSave)} (est. ending balance ${fmtSGD(userLife.endingMediSaveBalance)}).`}
                       </p>
                     </div>
                     <div className="text-right tabular-nums">
-                      <div className="font-semibold">Cumulative Total ({anb}–{projEndAge})</div>
+                      <div className="font-semibold">Cumulative Total ({anb}–{projEnd})</div>
                       <div className="text-base font-extrabold">{fmtSGD(userLife.totalCumulative)}</div>
                       <div>Cash: {fmtSGD(userLife.totalCash)} · MSV: {fmtSGD(userLife.totalMediSave)}</div>
                     </div>
@@ -1688,7 +1752,7 @@ export default function App() {
                         {milestoneAges.map((a) => (
                           <th key={a} className="py-2 px-2 text-right">ANB {a}</th>
                         ))}
-                        <th className="py-2 pl-2 text-right">Total ({anb}–{projEndAge})</th>
+                        <th className="py-2 pl-2 text-right">Total ({anb}–{projEnd})</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1718,6 +1782,13 @@ export default function App() {
             =================================================================== */}
         {activeTab === 'simulator' && (() => {
           const selSim = simulationResults[0];
+          if (!selSim) {
+            return (
+              <div role="tabpanel" id="panel-simulator" aria-labelledby="tab-simulator" className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-600 dark:text-slate-300">
+                The bill simulator could not compute this scenario. Pick another scenario or reset the dataset.
+              </div>
+            );
+          }
           const grossBill = Math.max(1, Number(simScenario.billAmount || 0));
           const pct = (v) => Math.max(0, Math.min(100, (v / grossBill) * 100));
           return (
@@ -1769,8 +1840,12 @@ export default function App() {
                       value={simScenario.billAmount}
                       min={500}
                       max={2000000}
-                      step={1000}
-                      onCommit={(v) => setSimScenario({ ...simScenario, id: 'custom', billAmount: v })}
+                      onCommit={(v) => setSimScenario({
+                        ...simScenario,
+                        id: 'custom',
+                        billAmount: v,
+                        ...(simScenario.nonCdlPortion !== undefined ? { nonCdlPortion: Math.min(simScenario.nonCdlPortion, v) } : {})
+                      })}
                       className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 font-bold tabular-nums"
                     />
                   </div>
@@ -1820,7 +1895,6 @@ export default function App() {
                         value={simScenario.nonCdlPortion || 0}
                         min={0}
                         max={simScenario.billAmount}
-                        step={2000}
                         onCommit={(v) => setSimScenario({ ...simScenario, nonCdlPortion: v })}
                         className="px-2.5 py-1.5 rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-900 font-bold tabular-nums"
                       />
@@ -1874,7 +1948,6 @@ export default function App() {
                           value={profile.employerHospLimit}
                           min={5000}
                           max={500000}
-                          step={5000}
                           onCommit={(v) => setProfile({ ...profile, employerHospLimit: v })}
                           className="w-24 px-2 py-1 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 font-bold tabular-nums"
                         />
@@ -2097,7 +2170,7 @@ export default function App() {
                   </div>
                   <div>
                     <label htmlFor="btir-ret" className="block text-slate-600 dark:text-slate-400 mb-1">Return (%/yr)</label>
-                    <DraftNumberInput id="btir-ret" value={btirReturn} min={0} max={15} onCommit={setBtirReturn} className="w-full px-2 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold tabular-nums" />
+                    <DraftNumberInput id="btir-ret" value={btirReturn} min={0} max={15} allowDecimal onCommit={setBtirReturn} className="w-full px-2 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold tabular-nums" />
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 flex items-center justify-between">
@@ -2206,11 +2279,11 @@ export default function App() {
 
       {/* LIVE VALIDATED JSON EDITOR MODAL (B16) */}
       {showJsonModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Edit dashboard JSON dataset">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl max-w-4xl w-full max-h-[88vh] flex flex-col shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="json-modal-title">
+          <div ref={jsonModalRef} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl max-w-4xl w-full max-h-[88vh] flex flex-col shadow-2xl">
             <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Edit Live Dataset (Zod Schema-Validated)</h2>
+                <h2 id="json-modal-title" className="text-sm font-bold text-slate-900 dark:text-white">Edit Live Dataset (Zod Schema-Validated)</h2>
                 <p className="text-xs text-slate-600 dark:text-slate-400">Invalid JSON or missing required fields are rejected safely without blanking the dashboard.</p>
               </div>
               <button

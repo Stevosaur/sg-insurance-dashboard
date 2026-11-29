@@ -21,7 +21,7 @@ export default function BodySilhouetteSVG({ regionStatuses, selectedRegionId, on
   const makeA11yProps = (id, name) => ({
     role: 'button',
     tabIndex: 0,
-    'aria-label': `${name}: ${levelName(id)}. Click or press Enter to inspect policies and gaps.`,
+    'aria-label': `${name}: ${levelName(id)}`,
     'aria-pressed': isSel(id),
     onClick: () => onSelectRegion(id),
     onKeyDown: (e) => {
@@ -34,7 +34,7 @@ export default function BodySilhouetteSVG({ regionStatuses, selectedRegionId, on
 
   return (
     <div className="relative w-full max-w-[400px] mx-auto select-none">
-      <svg viewBox="-26 0 384 536" className="w-full h-auto" role="img" aria-label="Interactive anatomical insurance coverage map with 9 selectable body regions">
+      <svg viewBox="-26 0 384 536" className="w-full h-auto" role="group" aria-label="Interactive anatomical insurance coverage map with 9 selectable body regions. Select a region to inspect policies and gaps.">
         {/* Whole Body Aura Ring */}
         <g className="region-hotspot" {...makeA11yProps('whole_body', 'Whole Body (Hospitalisation, LTC, Death)')}>
           <rect

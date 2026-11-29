@@ -45,7 +45,7 @@
       "defaultNonPanelCoPayRate": 0.1,
       "minAnnualCoPayCapPanel": 6000,
       "legacyCoPayCapPanel": 3000,
-      "estimatedSavings": "~35%–40% lower on average (MOH)",
+      "estimatedSavings": "~30% lower than existing maximum-coverage riders (MOH: about S$600/yr for private-hospital riders, S$200/yr for public)",
       "minDeductiblesByWard": {
         "Private": 3500,
         "Public A": 3500,
@@ -75,7 +75,7 @@
           "note": "Bought 27 Nov 2025 – 31 Mar 2026: MUST transition to a MOH-compliant rider (no deductible cover, >=S$6,000 cap) at first renewal on/after 1 Apr 2028."
         }
       },
-      "summary": "Announced 26 Nov 2025 and effective 1 Apr 2026: new IP riders cannot cover the minimum IP deductible (S$3,500 Private/A; S$2,500 B1; S$2,000 B2/Non-Sub Day Surgery; S$1,500 C/Sub Day Surgery) and carry at least a S$6,000 panel co-payment cap (excl. deductible). Premiums are ~35%–40% lower on average (MOH). Legacy riders bought before 27 Nov 2025 continue at insurers' discretion; those bought 27 Nov 2025 – 31 Mar 2026 must transition to compliant riders by first renewal on/after 1 Apr 2028.",
+      "summary": "Announced 26 Nov 2025 and effective 1 Apr 2026: new IP riders cannot cover the minimum IP deductible (S$3,500 Private/A; S$2,500 B1; S$2,000 B2/Non-Sub Day Surgery; S$1,500 C/Sub Day Surgery) and carry at least a S$6,000 panel co-payment cap (excl. deductible). Premiums are about 30% lower than existing maximum-coverage riders (MOH). Legacy riders bought before 27 Nov 2025 continue at insurers' discretion; those bought 27 Nov 2025 – 31 Mar 2026 must transition to compliant riders by first renewal on/after 1 Apr 2028.",
       "sourceName": "MOH — New Requirements for IP Riders (Announced 26 Nov 2025, eff. 1 Apr 2026)",
       "sourceUrl": "https://www.moh.gov.sg/newipriders/",
       "asOf": "2026-11"
@@ -374,29 +374,39 @@
       "ridersMediSavePayable": false,
       "ridersCashOnlyNote": "Under MOH/CPF rules, MediSave can pay MediShield Life in full and the IP private component up to the AWL (S$300/S$600/S$900). Optional IP riders are separate private contracts and must be paid 100% in cash.",
       "sourceName": "CPF Board — Additional Withdrawal Limits (AWLs) for Integrated Shield Plans",
-      "sourceUrl": "https://www.cpf.gov.sg/service/article/what-are-the-additional-withdrawal-limits-awls-for-integrated-shield-plans",
+      "sourceUrl": "https://www.cpf.gov.sg/service/article/what-are-additional-withdrawal-limits-awls-for-integrated-shield-plan-ip-premiums",
       "asOf": "2026-11"
     },
     "publicHospitalSubsidies": {
       "notes": "Public Class B2 & C hospital bill subsidies are means-tested by PCHI and residency. PRs receive significantly lower subsidies than Citizens across all income bands (ranging from 50% vs 80% at lowest PCHI down to 25% vs 50% at highest PCHI). Class B1 & Class A wards receive 0% hospital subsidy for both Citizens and PRs.",
       "b2cTiers": [
         {
-          "maxPCHI": 1500,
+          "maxPCHI": 2100,
           "scRate": 0.8,
           "prRate": 0.5
         },
         {
-          "maxPCHI": 2600,
+          "maxPCHI": 2300,
           "scRate": 0.75,
           "prRate": 0.425
         },
         {
-          "maxPCHI": 3600,
+          "maxPCHI": 2600,
+          "scRate": 0.7,
+          "prRate": 0.35
+        },
+        {
+          "maxPCHI": 3000,
           "scRate": 0.65,
           "prRate": 0.325
         },
         {
-          "maxPCHI": 4600,
+          "maxPCHI": 3300,
+          "scRate": 0.6,
+          "prRate": 0.3
+        },
+        {
+          "maxPCHI": 3600,
           "scRate": 0.55,
           "prRate": 0.275
         },
@@ -406,6 +416,11 @@
           "prRate": 0.25
         }
       ],
+      "noIncomeByAnnualValue": {
+        "maxAVForTopTier": 21000,
+        "note": "Households with no income: AV <= S$21,000 gets the top tier (80% SC / 50% PR); AV > S$21,000 gets the lowest tier (50% SC / 25% PR)."
+      },
+      "effectiveFrom": "2024-10-01",
       "sourceName": "MOH — Subsidies for Acute Inpatient Care at Public Healthcare Institutions",
       "sourceUrl": "https://www.moh.gov.sg/managing-expenses/schemes-and-subsidies/subsidies-for-acute-inpatient-care-at-public-healthcare-institutions/",
       "asOf": "2026-11"
@@ -417,7 +432,7 @@
       "payUntilAge": 67,
       "minPaymentYearsAfterJoining": 10,
       "paymentDurationRule": "Premiums are payable until age 67 or for 10 years after joining, whichever is later (100% MediSave-payable).",
-      "elderShieldNote": "Born before 1980 (approx. age 47+ in 2026): CareShield Life enrolment is optional (you may remain on ElderShield 300/400 paying S$300–S$400/mth for 60–72 months, or opt into CareShield Life for lifetime payouts).",
+      "elderShieldNote": "Born before 1980 (approx. age 47+ in 2026): CareShield Life enrolment is optional (you may remain on ElderShield 300/400, which pays S$300/S$400 a month for up to 60/72 months, or opt into CareShield Life for lifetime payouts). Exception: those born 1970–1979 who held ElderShield 400 were auto-enrolled into CareShield Life from 1 Dec 2021.",
       "estimatedFemalePremiumByAge": {
         "33": 282,
         "35": 300,
@@ -1616,7 +1631,7 @@
       "waitingPeriod": "30 days general; 10–12 months pregnancy complications",
       "keyExclusions": "Pre-existing conditions, routine maternity. Claims-Based Pricing on Premier Care rider can raise renewals after non-panel claims.",
       "panelAndPreAuth": "Largest private panel (~950+ PRUPanel Connect specialists). Pre-auth strongly recommended to preserve CBP tier & S$6k cap.",
-      "claimsNotes": "Age 31–35 sits right at the S$300 MediSave AWL (S$0 cash for base IP!). Apr 2026 riders add 12-mth retrenchment waiver & +S$100k CI hospital limit.",
+      "claimsNotes": "At ANB 33 the S$483 private add-on exceeds the S$300 MediSave AWL, so about S$183/yr is payable in cash. Apr 2026 riders add 12-mth retrenchment waiver & +S$100k CI hospital limit.",
       "anatomicalRegions": [
         "whole_body",
         "brain",
@@ -1634,7 +1649,7 @@
         "strength": 9.4,
         "stability": 7.2
       },
-      "rankingReason": "Largest private specialist panel (950+) and sharp S$300 age-33 private base pricing, balanced against Claims-Based Pricing.",
+      "rankingReason": "Largest private specialist panel (950+) and competitive age-33 private add-on pricing (S$483, of which S$300 MediSave-payable), balanced against Claims-Based Pricing.",
       "sourceName": "Prudential PRUShield Official Premium Tables (eff. 1 Apr 2026, 9% GST)",
       "sourceUrl": "https://www.prudential.com.sg/en/products/health/medical/prushield/",
       "asOf": "2026-06",
@@ -7994,7 +8009,7 @@
       "publisher": "Ministry of Health (MOH)",
       "url": "https://www.moh.gov.sg/newipriders/",
       "asOf": "2026-11",
-      "covers": "No minimum IP deductible cover, >=S$6,000 panel co-pay cap, ~35–40% avg savings, and legacy rider transition cohorts (before 27 Nov 2025 vs 27 Nov 2025–31 Mar 2026 transition by 1 Apr 2028)"
+      "covers": "No minimum IP deductible cover, >=S$6,000 panel co-pay cap, ~30% premium savings vs maximum-coverage riders, and legacy rider transition cohorts (before 27 Nov 2025 vs 27 Nov 2025–31 Mar 2026 transition by 1 Apr 2028)"
     },
     {
       "id": "S2",
@@ -8032,7 +8047,7 @@
       "id": "S6",
       "title": "CPF Board — Additional Withdrawal Limits (AWLs) & MediSave Withdrawal Limits (Apr 2025)",
       "publisher": "CPF Board & MOH",
-      "url": "https://www.cpf.gov.sg/service/article/what-are-the-additional-withdrawal-limits-awls-for-integrated-shield-plans",
+      "url": "https://www.cpf.gov.sg/service/article/what-are-additional-withdrawal-limits-awls-for-integrated-shield-plan-ip-premiums",
       "asOf": "2026-11",
       "covers": "AWLs S$300/S$600/S$900 (<=40 / 41–70 / 71+), cash-only IP rider rule, S$600/yr CareShield supplement cap, and inpatient MediSave limits (S$1,130/day first 2d, S$400/day Day 3+, TOSP S$240–S$5,290)"
     },
