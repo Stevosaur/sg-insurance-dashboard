@@ -16,6 +16,43 @@ export function sanitizeUrl(url) {
   }
 }
 
+/** Plan IDs the UI and calculation engine reference directly; the app cannot render without them. */
+export const REQUIRED_PLAN_IDS = ['mshl_base', 'ltc_csl_base', 'dps_statutory', 'hps_statutory'];
+
+/**
+ * defaultProfile seeds every controlled input, so each field gets a safe default — a dataset that
+ * omits one must not produce undefined values (uncontrolled inputs / NaN calculations).
+ */
+const DefaultProfileSchema = z.object({
+  age: z.number().int().min(21).max(85),
+  gender: z.enum(['Female', 'Male']),
+  residency: z.enum(['PR', 'SC']),
+  annualIncome: z.number().nonnegative(),
+  smoker: z.boolean().default(false),
+  monthlyBudget: z.number().nonnegative().default(400),
+  dependants: z.string().default('none'),
+  yearsToChildren: z.number().int().nonnegative().default(2),
+  wardPreference: z.string().default('Public A'),
+  hasEmployerHosp: z.boolean().default(false),
+  employerHospLimit: z.number().nonnegative().default(20000),
+  hasEmployerTermCI: z.boolean().default(false),
+  employerTermAmount: z.number().nonnegative().default(100000),
+  hasMediShieldLife: z.boolean().default(true),
+  hasCareShieldLife: z.boolean().default(true),
+  hasDPS: z.boolean().default(true),
+  hasHPS: z.boolean().default(false),
+  hpsLoanShare: z.number().nonnegative().default(250000),
+  hasPreExisting: z.boolean().default(false),
+  householdIncome: z.number().nonnegative().optional(),
+  householdSize: z.number().int().min(1).default(1),
+  homeAnnualValue: z.number().nonnegative().default(18000),
+  ownsMultipleProperties: z.boolean().default(false),
+  mediSaveBalance: z.number().nonnegative().default(45000),
+  riderCohort: z.string().default('post_apr_2026'),
+  rulesAsOf: z.string().default('2026-11'),
+  careShieldJoinAge: z.number().int().min(18).max(85).default(30)
+}).passthrough().transform((p) => ({ ...p, householdIncome: p.householdIncome ?? p.annualIncome }));
+
 const PlanSchema = z.object({
   id: z.string().min(1),
   category: z.string().min(1),
@@ -72,12 +109,7 @@ const DashboardDataSchema = z.object({
     lastResearched: z.string().min(1),
     disclaimer: z.string().min(1)
   }).passthrough(),
-  defaultProfile: z.object({
-    age: z.number().min(18).max(85),
-    gender: z.enum(['Female', 'Male']),
-    residency: z.enum(['PR', 'SC']),
-    annualIncome: z.number().nonnegative()
-  }).passthrough(),
+  defaultProfile: DefaultProfileSchema,
   singaporeRules: z.object({
     apr2026RiderReform: z.object({
       minDeductiblesByWard: z.record(z.string(), z.number()),
@@ -126,12 +158,30 @@ const DashboardDataSchema = z.object({
     }).passthrough()
   }).passthrough(),
   insurers: z.record(z.string(), z.any()),
-  anatomicalRegions: z.array(z.object({ id: z.string(), label: z.string(), shortLabel: z.string() }).passthrough()).min(1),
+  anatomicalRegions: z.array(z.object({
+    id: z.string(),
+    label: z.string(),
+    shortLabel: z.string(),
+    conditions: z.array(z.string()).default([]),
+    whyItMatters: z.string().default(''),
+    keyWaitingPeriods: z.string().default(''),
+    commonExclusions: z.string().default('')
+  }).passthrough()).min(1),
   plans: z.array(PlanSchema).min(1),
   scenarios: z.array(ScenarioSchema).min(1),
   sources: z.array(z.object({ id: z.string(), title: z.string(), url: z.string() }).passthrough()).min(1),
   assumptions: z.array(z.string())
-}).passthrough();
+}).passthrough().superRefine((d, ctx) => {
+  const ids = new Set(d.plans.map((p) => p.id));
+  for (const required of REQUIRED_PLAN_IDS) {
+    if (!ids.has(required)) {
+      ctx.addIssue({ code: 'custom', path: ['plans'], message: `missing required statutory plan id "${required}"` });
+    }
+  }
+  if (ids.size !== d.plans.length) {
+    ctx.addIssue({ code: 'custom', path: ['plans'], message: 'plan ids must be unique' });
+  }
+});
 
 /**
  * Validate raw JSON data against schema (B16, F2). Never crashes the UI.

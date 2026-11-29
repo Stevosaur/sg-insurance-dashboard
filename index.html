@@ -14,18 +14,7 @@
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="Singapore Insurance Protection Analyser (2026)" />
   <meta name="twitter:description" content="Independent Singapore insurance analyser with official June 2026 MOH IP schedules, post-1 Apr 2026 rider rules, and interactive coverage gap checks." />
-  <script>
-    // Prevent light-mode flash before React mounts (E5)
-    (function () {
-      try {
-        var saved = localStorage.getItem('sg-ins-theme');
-        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-        if (saved === 'dark' || (!saved && prefersDark)) {
-          document.documentElement.classList.add('dark');
-        }
-      } catch (e) {}
-    })();
-  </script>
+  <script src="/theme-init.js"></script>
 </head>
 <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen antialiased">
   <div id="root"></div>

@@ -10,6 +10,11 @@ export default class ErrorBoundary extends React.Component {
     return { hasError: true, message: error?.message || 'Unexpected rendering error.' };
   }
 
+  componentDidCatch(error, info) {
+    // Surface render failures in the browser console / Vercel log drains instead of failing silently.
+    console.error('Dashboard render error', error, info?.componentStack);
+  }
+
   render() {
     if (this.state.hasError) {
       return (

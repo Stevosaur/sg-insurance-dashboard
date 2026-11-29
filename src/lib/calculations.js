@@ -82,8 +82,16 @@ export const getMSHLSubsidyRate = (anb, profile, rules) => {
  */
 export const getB2CSubsidyRate = (profile, rules) => {
   const pchi = getPCHI(profile);
-  const tier = rules.publicHospitalSubsidies.b2cTiers.find((t) => pchi <= t.maxPCHI)
-    || rules.publicHospitalSubsidies.b2cTiers[rules.publicHospitalSubsidies.b2cTiers.length - 1];
+  const tiers = rules.publicHospitalSubsidies.b2cTiers;
+  const lowestTier = tiers[tiers.length - 1];
+  // MOH: households with no income are means-tested on home Annual Value instead of PCHI.
+  const noIncomeRule = rules.publicHospitalSubsidies.noIncomeByAnnualValue;
+  if (pchi <= 0 && noIncomeRule) {
+    const av = Number(profile.homeAnnualValue ?? 0);
+    const tier = av <= noIncomeRule.maxAVForTopTier ? tiers[0] : lowestTier;
+    return profile.residency === 'PR' ? tier.prRate : tier.scRate;
+  }
+  const tier = tiers.find((t) => pchi <= t.maxPCHI) || lowestTier;
   return profile.residency === 'PR' ? tier.prRate : tier.scRate;
 };
 
@@ -203,7 +211,7 @@ export const getPlanPremiumAtAge = (plan, anb, profile, rules) => {
 
   if (plan.id === 'hps_statutory') {
     if (anb > 65) return { total: 0, medisave: 0, cash: 0, cpfOA: 0, singleCash: 0, notFound: false, quality: 'published', interpolated: false, loadingApplied: 1 };
-    const loan = Number(profile.hpsLoanShare || 250000);
+    const loan = Math.max(0, Number(profile.hpsLoanShare ?? 250000) || 0);
     const ratePer10k = profile.gender === 'Male' ? (rules.hps?.estRatePer10kMale || 9.8) : (rules.hps?.estRatePer10kFemale || 8.0);
     const ageFactor = anb <= 35 ? 1.0 : anb <= 45 ? 1.25 : anb <= 55 ? 1.65 : 2.1;
     const est = Math.round((loan / 10000) * ratePer10k * ageFactor);
@@ -362,6 +370,22 @@ export const computeYearByYearLifetime = (planIds, planById, startAnb, endAge, p
 };
 
 /**
+ * Describe whether an entry-level (Standard B1 / Public A) IP's private premium fits within the
+ * MediSave AWL at this ANB, computed from actual plan premiums rather than asserted.
+ */
+export const describeEntryIpMediSaveFit = (anb, profile, rules, planById) => {
+  const candidates = Object.values(planById || {})
+    .filter((p) => p.category === 'Hospitalisation (IP)' && !p.isStatutory && ['Standard B1', 'Public A'].includes(p.wardTier))
+    .map((p) => getPlanPremiumAtAge(p, anb, profile, rules))
+    .filter((c) => !c.notFound && c.total > 0);
+  if (candidates.length === 0) return '';
+  const cheapestCash = Math.min(...candidates.map((c) => c.cash));
+  return cheapestCash === 0
+    ? `At age ${profile.age}, at least one Standard B1 / Class A IP is fully MediSave-payable (within the ${fmtSGD(getAWL(anb, rules))} AWL).`
+    : `At age ${profile.age}, even the cheapest Standard B1 / Class A IP needs about ${fmtSGD(cheapestCash)}/yr cash above the ${fmtSGD(getAWL(anb, rules))} MediSave AWL.`;
+};
+
+/**
  * Evaluate Portfolio Financials, Adequacy Ratios & Anatomical Coverage (B1, B2, B18, B20, C5).
  * Enforces ONE unified benchmark threshold (BENCHMARK_MET = 1.0) across score, regions & alerts.
  */
@@ -512,7 +536,9 @@ export const evaluatePortfolio = (selectedPlans, portfolio, profile, rules, plan
     if (hasLTC || hasLTCSupp) pays.push(`${hasLTC ? `CareShield Life (${fmtSGD(rules.careShieldLife.baseMonthlyPayout2026)}/mth)` : ''}${hasLTC && hasLTCSupp ? ' + ' : ''}${hasLTCSupp ? ltcSuppPlan.planName : ''}`);
     if (hasIP && !hasRider) gaps.push('Without an IP rider, neurosurgery co-insurance (10%) has no cap.');
     const rawLevel = (hasIP && wardMatches && hasEarlyCI && (hasDI || hasLTCSupp)) ? 'covered' : (hasAnyHosp || hasAnyCI) ? 'partial' : 'gap';
-    const level = capByAdequacy(rawLevel, Math.min(ciAdequacy, hasDI ? diAdequacy : 0.6));
+    // Income/ADL backup may come from DI or an LTC supplement (see rawLevel); only cap by DI adequacy when DI is the backup.
+    const incomeBackupAdequacy = hasDI ? diAdequacy : hasLTCSupp ? 1 : 0.6;
+    const level = capByAdequacy(rawLevel, Math.min(ciAdequacy, incomeBackupAdequacy));
     regionStatuses.brain = makeRegion('brain', level,
       level === 'covered' ? 'Acute neurosurgery, full CI target & income/ADL backup active' :
       level === 'partial' ? 'Partial cover — CI/DI adequacy shortfall or missing rider/ward match' :
@@ -762,12 +788,15 @@ export const evaluatePortfolio = (selectedPlans, portfolio, profile, rules, plan
     });
   }
   if (!ipPlan || ipPlan.isStatutory) {
+    const mediSaveNote = describeEntryIpMediSaveFit(anb, profile, rules, planById);
+    const scPro = rules.mediShieldLife.proRationFactors;
+    const pct = (v) => `${Math.round((v ?? 0) * 100)}%`;
     alerts.push({
       tone: 'rose',
       title: `${profile.residency} Exposure Without an Integrated Shield Plan`,
       text: profile.residency === 'PR'
-        ? `PRs face lower B2/C hospital subsidies (${Math.round(getB2CSubsidyRate(profile, rules) * 100)}% vs ${Math.round(getB2CSubsidyRate({ ...profile, residency: 'SC' }, rules) * 100)}% SC) AND MediShield Life pro-rates even PR B2/C bills to 50% ward / 60% surgical! A Standard B1 or Class A IP is 100% MediSave-payable at age ${profile.age}.`
-        : 'MediShield Life pro-rates Class B1 to 34% ward / 35% surgical, Class A to 27% / 25%, and Private to 16% / 10%. A Standard B1 or Class A IP is 100% MediSave-payable at age ' + profile.age + '.'
+        ? `PRs face lower B2/C hospital subsidies (${Math.round(getB2CSubsidyRate(profile, rules) * 100)}% vs ${Math.round(getB2CSubsidyRate({ ...profile, residency: 'SC' }, rules) * 100)}% SC) AND MediShield Life pro-rates even PR B2/C bills to ${pct(scPro.ward.PR['Public B2'])} ward / ${pct(scPro.surgical.PR['Public B2'])} surgical. ${mediSaveNote}`
+        : `MediShield Life pro-rates Class B1 to ${pct(scPro.ward.SC['Public B1'])} ward / ${pct(scPro.surgical.SC['Public B1'])} surgical, Class A to ${pct(scPro.ward.SC['Public A'])} / ${pct(scPro.surgical.SC['Public A'])}, and Private to ${pct(scPro.ward.SC.Private)} / ${pct(scPro.surgical.SC.Private)}. ${mediSaveNote}`
     });
   }
   if (termPlan && wlPlan) {
@@ -882,14 +911,21 @@ export const computeRankedPlans = (plans, insurers, rankCategory, weights, anb, 
   return evaluated
     .map((p) => {
       const s = p.rankingScores || { price: 5, breadth: 5, claimsFlexibility: 5, strength: 5, stability: 5 };
+      const total = p.calc.total;
+      const hasPrice = total !== null && total !== undefined;
+      // A zero premium on a non-statutory plan means it has expired / is not offered at this age.
+      const unavailableAtAge = hasPrice && total <= 0 && !p.isStatutory;
       // B19: Derive price score (2.0–10.0) dynamically from computed premium at user's ANB!
       let computedPriceScore = s.price;
-      if (p.calc.total !== null && p.calc.total !== undefined && maxP > minP) {
-        const norm = (maxP - p.calc.total) / (maxP - minP);
+      if (unavailableAtAge) {
+        computedPriceScore = 0;
+      } else if (hasPrice && total > 0 && maxP > minP) {
+        const norm = (maxP - total) / (maxP - minP);
         computedPriceScore = Math.round((2 + norm * 8) * 10) / 10;
-      } else if (p.calc.total !== null && maxP === minP) {
+      } else if (hasPrice && total > 0) {
         computedPriceScore = 8.5;
       }
+      computedPriceScore = Math.min(10, Math.max(0, computedPriceScore));
 
       const dynamicScores = { ...s, price: computedPriceScore };
       const score = (
@@ -903,10 +939,11 @@ export const computeRankedPlans = (plans, insurers, rankCategory, weights, anb, 
       return {
         ...p,
         dynamicScores,
+        unavailableAtAge,
         weightedScore: Math.round(score * 10) / 10
       };
     })
-    .sort((a, b) => b.weightedScore - a.weightedScore);
+    .sort((a, b) => (Number(a.unavailableAtAge) - Number(b.unavailableAtAge)) || (b.weightedScore - a.weightedScore));
 };
 
 /**
@@ -974,7 +1011,10 @@ export const simulateHospitalBill = (simScenario, tierConfig, profile, rules, fi
   }
 
   // Helper: compute Tier 2 (MediShield Life OR distinct IP tier + Rider) on a given bill base
-  const calcTier2OnBase = (billBase, spec, effPanel, cdlRatio = 1) => {
+  const calcTier2OnBase = (billBase, spec, effPanel) => {
+    // CDL drug/services split is defined on the gross bill; scale it to whatever base this tier sees
+    // (post-subsidy and/or post-employer residual) so eligible amounts never exceed billBase.
+    const cdlRatio = gross > 0 ? Math.min(1, billBase / gross) : 0;
     if (spec.kind === 'none' || billBase <= 0) {
       return { deductible: 0, coPay: 0, nonCovered: billBase, insurerPayout: 0, capHit: false, proRationDesc: '', note: '' };
     }
@@ -1169,11 +1209,10 @@ export const simulateHospitalBill = (simScenario, tierConfig, profile, rules, fi
       tier2Calc = { deductible: 0, coPay: 0, nonCovered: 0, insurerPayout: 0, capHit: false, proRationDesc: '', note: '' };
       tier2Payout = 0;
     } else if (employerPaid > 0 && cobMode === 'standard_cob') {
-      tier2Calc = calcTier2OnBase(netBillAfterSub, spec, effPanel, 1);
+      tier2Calc = calcTier2OnBase(netBillAfterSub, spec, effPanel);
       tier2Payout = Math.min(overflowAfterEmployer, tier2Calc.insurerPayout);
     } else {
-      const ratio = netBillAfterSub > 0 ? overflowAfterEmployer / netBillAfterSub : 0;
-      tier2Calc = calcTier2OnBase(overflowAfterEmployer, spec, effPanel, ratio);
+      tier2Calc = calcTier2OnBase(overflowAfterEmployer, spec, effPanel);
       tier2Payout = Math.min(overflowAfterEmployer, tier2Calc.insurerPayout);
     }
 
